@@ -3,7 +3,7 @@ import pg from 'pg';
 let pool: pg.Pool | null = null;
 
 const DEFAULT_LOCAL_LOG_DB =
-  'postgresql://postgres:postgres@localhost:5432/crawler_thread_4_html_cursor';
+  'postgresql://postgres:postgres@localhost:5432/threads_app';
 
 export function getLogCurlPool(): pg.Pool | null {
   if (pool !== null) return pool;

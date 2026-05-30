@@ -7,7 +7,7 @@ import pg from 'pg';
 
 const ADMIN_URL =
   process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/postgres';
-const PROJECT_DB = 'crawler_thread_4_html_cursor';
+const PROJECT_DB = 'threads_app';
 
 async function ensureDatabase(client, name) {
   if (!/^[a-zA-Z0-9_]+$/.test(name)) throw new Error(`Invalid database name: ${name}`);

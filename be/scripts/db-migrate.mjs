@@ -13,7 +13,7 @@ const dbRoot = join(__dirname, '..', 'db');
 
 const url =
   process.env.LOG_CURL_DATABASE_URL ||
-  'postgresql://postgres:postgres@localhost:5432/crawler_thread_4_html_cursor';
+  'postgresql://postgres:postgres@localhost:5432/threads_app';
 
 async function runSql(client, label, sql) {
   const trimmed = sql.trim();

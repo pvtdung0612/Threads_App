@@ -1,4 +1,4 @@
--- Chạy trong database crawler_thread_4_html_cursor (skill-log-curl)
+-- Chạy trong database threads_app (repo GitHub: Threads_App, skill-log-curl)
 CREATE TABLE IF NOT EXISTS log_curl_api (
   id BIGSERIAL PRIMARY KEY,
   api_path TEXT NOT NULL,

@@ -1,16 +1,24 @@
-# crawler_thread_4_html_cursor
+# Threads_App
+
+Repo: [github.com/pvtdung0612/Threads_App](https://github.com/pvtdung0612/Threads_App). Thư mục local có thể giữ tên cũ (ví dụ `crawler_thread_4_html_cursor`); khi làm việc chỉ cần `cd` vào root có thư mục `be/` và `fe/`.
 
 FE + BE: tìm kiếm theo từ khóa trên **trang search Threads** (HTML), trích xuất bài hiển thị được và hiển thị trên frontend kiểu feed tối (giống Threads).
 
 ## Cách chạy
 
-BE:
-cd C:\dung\Programming\Tools\crawler_thread_4_html_cursor\be
-npm run dev
-FE:
-cd C:\dung\Programming\Tools\crawler_thread_4_html_cursor\fe
-npm run dev
+**BE** (từ root repo):
 
+```bash
+cd be
+npm run dev
+```
+
+**FE** (terminal khác):
+
+```bash
+cd fe
+npm run dev
+```
 ### 1. Backend (Playwright + Express, TypeScript)
 
 ```bash
@@ -54,7 +62,7 @@ Biến môi trường (`.env`):
 | `USE_SYSTEM_CHROME` | `true` — dùng Chrome cài trên máy (Playwright `channel: 'chrome'`) |
 | `THREADS_STORAGE_STATE` | Đường dẫn file JSON (Playwright `storage state`) sau khi **đã đăng nhập** Threads — **gần như bắt buộc** để search có dữ liệu |
 | `DATABASE_URL` | (Tùy chọn) Chuỗi kết nối Postgres **admin** — dùng cho `npm run db:test` (mặc định `postgres@localhost:5432/postgres`) |
-| `LOG_CURL_DATABASE_URL` | (Tuỳ chọn) Chuỗi Postgres cho bảng **`log_curl_api`**. **Nếu không đặt**, BE dùng mặc định dev `postgres@localhost:5432/crawler_thread_4_html_cursor`. Đặt **`DISABLE_LOG_CURL=1`** để tắt ghi DB. Cần **`npm run db:migrate`** (đã có bảng) và **restart BE** sau khi đổi env. |
+| `LOG_CURL_DATABASE_URL` | (Tuỳ chọn) Chuỗi Postgres cho bảng **`log_curl_api`**. **Nếu không đặt**, BE dùng mặc định dev `postgres@localhost:5432/threads_app`. Đặt **`DISABLE_LOG_CURL=1`** để tắt ghi DB. Cần **`npm run db:migrate`** (đã có bảng) và **restart BE** sau khi đổi env. Đổi tên DB từ bản cũ: tạo DB `threads_app` + migrate, hoặc giữ DB cũ và gán đủ URL trong `LOG_CURL_DATABASE_URL`. |
 | `LOG_CURL_PUBLIC_BASE` | (Tùy chọn) Base URL trong cột curl (mặc định `http://localhost:{PORT}`) để import Postman trúng BE. |
 | `OUTBOUND_LOG_MAX` | Số request outbound Threads/Meta tối đa ghi DB **mỗi phiên** scrape (mặc định **800**). Đặt **`0`** = không giới hạn. |
 
@@ -103,7 +111,7 @@ Build tĩnh + chạy cùng origin: có thể serve `fe/dist` qua nginx hoặc `e
 
 - BE mở **threads.net** (và fallback **threads.com**), **cuộn trang**, bắt **GraphQL** + parse **DOM**.
 - Threads có thể **yêu cầu đăng nhập** — dùng `THREADS_STORAGE_STATE` (mục trên).
-- DOM / API nội bộ có thể **đổi**; khi hỏng cần chỉnh `be/src/threadsSession.js` / `scrapeThreadsSearch.js` / `scrapeUserPosts.js`.
+- DOM / API nội bộ có thể **đổi**; khi hỏng cần chỉnh `be/src/services/threads/` (session, scrape search/profile).
 - Tuân thủ **Điều khoản** dịch vụ của Meta/Threads khi dùng dữ liệu.
 
 Kết quả **tự kiểm tra bằng curl/fetch** (HTML search không chứa `/post/`, GraphQL không session trả HTML): xem `note/curl-threads-check.md`.
@@ -111,25 +119,22 @@ Kết quả **tự kiểm tra bằng curl/fetch** (HTML search không chứa `/p
 ## Cấu trúc
 
 ```text
-crawler_thread_4_html_cursor/
-├── be/src/
-│   ├── index.js                 # entry: listen (dotenv)
-│   ├── app.js                   # Express app + middleware + mount /api
-│   ├── routes/
-│   │   └── api.js               # /api/search, /api/profile/posts, /api/health
-│   ├── services/
-│   │   └── logCurl/             # log curl API + outbound Threads → Postgres
-│   │       ├── index.js
-│   │       ├── pool.js
-│   │       ├── middleware.js
-│   │       ├── outboundThreads.js
-│   │       ├── shellQuote.js
-│   │       └── startup.js
-│   ├── threadsSession.js        # Playwright + extract DOM/GraphQL dùng chung
-│   ├── scrapeThreadsSearch.js
-│   ├── scrapeUserPosts.js
-│   ├── analyzeUserPosts.js
-│   └── dashboardAnalytics.js
+Threads_App/                    # hoặc tên folder bạn đặt khi clone
+├── be/
+│   ├── src/
+│   │   ├── index.ts
+│   │   ├── server.ts
+│   │   ├── config/env.ts
+│   │   ├── routes/api.ts
+│   │   ├── controllers/
+│   │   ├── repositories/logCurlPool.ts
+│   │   ├── services/
+│   │   │   ├── logCurl/
+│   │   │   └── threads/
+│   │   └── types/post.ts
+│   ├── db/
+│   ├── scripts/
+│   └── package.json
 ├── fe/src/
 │   ├── api/client.js
 │   ├── components/
@@ -137,7 +142,7 @@ crawler_thread_4_html_cursor/
 │   ├── styles/global.css
 │   ├── App.jsx
 │   └── main.jsx
-├── templates/images/           # Ảnh mẫu UI (README trong thư mục)
+├── templates/images/
 ├── note/
 └── README.md
 ```

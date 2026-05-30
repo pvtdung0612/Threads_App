@@ -5,6 +5,6 @@ VALUES (
   '__SEED_FAKE__',
   $c$curl -X GET 'http://localhost:4110/api/health'$c$,
   NULL,
-  '{"ok": true, "app": "crawler_thread_4_html_cursor", "seed": true}'::jsonb,
+  '{"ok": true, "app": "Threads_App", "seed": true}'::jsonb,
   42
 );

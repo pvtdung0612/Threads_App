@@ -173,7 +173,7 @@ export default function ProfilePage() {
         )
       )}
 
-      <p className="footer-note">crawler_thread_4_html_cursor · Playwright</p>
+      <p className="footer-note">Threads_App · Playwright</p>
     </div>
   );
 }

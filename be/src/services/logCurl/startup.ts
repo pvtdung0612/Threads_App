@@ -6,7 +6,7 @@ export function printLogCurlStartupHints(): void {
     console.log('[log_curl_api] Ghi DB theo LOG_CURL_DATABASE_URL / LOG_CURL_DB_URL.');
   } else {
     console.log(
-      '[log_curl_api] Chưa đặt LOG_CURL_DATABASE_URL — dùng mặc định postgres@localhost:5432/crawler_thread_4_html_cursor (DISABLE_LOG_CURL=1 để tắt).'
+      '[log_curl_api] Chưa đặt LOG_CURL_DATABASE_URL — dùng mặc định postgres@localhost:5432/threads_app (DISABLE_LOG_CURL=1 để tắt).'
     );
   }
 }

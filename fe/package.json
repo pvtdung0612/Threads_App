@@ -1,7 +1,8 @@
 {
-  "name": "crawler-thread-4-html-fe",
+  "name": "threads-app-frontend",
   "version": "1.0.0",
   "private": true,
+  "description": "Threads_App — Vite + React UI for Threads search/profile.",
   "type": "module",
   "scripts": {
     "dev": "vite",
