@@ -1,4 +1,4 @@
-import { initialsFromHandle } from '../api/client.js';
+import Avatar from './Avatar.jsx';
 
 function IconHeart() {
   return (
@@ -29,39 +29,65 @@ function IconShare() {
   );
 }
 
+function Metric({ icon, n, label }) {
+  const showNum = n != null && !Number.isNaN(Number(n));
+  return (
+    <span className="post-metric" title={label}>
+      {icon}
+      {showNum ? <span className="post-metric-num">{Number(n).toLocaleString('vi-VN')}</span> : null}
+    </span>
+  );
+}
+
 export default function PostCard({ item }) {
   const u = item.author_username || '?';
   return (
     <article className="post-card">
       <div className="post-head">
-        <div className="avatar-sm" aria-hidden>
-          {initialsFromHandle(u)}
-        </div>
-        <div>
-          <div className="post-user">
-            <a href={`https://www.threads.net/@${u}`} target="_blank" rel="noreferrer">
+        <Avatar url={item.author_avatar_url} handle={u} size="sm" />
+        <div className="post-head-main">
+          <div className="post-userline">
+            <a className="post-display-name" href={`https://www.threads.net/@${u}`} target="_blank" rel="noreferrer">
               {u}
             </a>
-            <span>@{u}</span>
+            {item.posted_at ? <span className="post-when"> · {item.posted_at}</span> : null}
           </div>
-          {item.posted_at ? (
-            <div className="post-date" style={{ fontSize: '0.85rem', opacity: 0.75, marginTop: 2 }}>
-              {item.posted_at}
-            </div>
-          ) : null}
         </div>
       </div>
+      {item.card_kind === 'repost' || item.card_kind === 'quote' ? (
+        <div className="post-quoted-hint">
+          {item.card_kind === 'repost' ? 'Đăng lại' : 'Trích dẫn'}
+          {item.quoted_author_username ? (
+            <>
+              {' '}
+              <a
+                href={`https://www.threads.net/@${item.quoted_author_username}`}
+                target="_blank"
+                rel="noreferrer"
+                className="post-quoted-link"
+              >
+                @{item.quoted_author_username}
+              </a>
+            </>
+          ) : null}
+          {item.quoted_url ? (
+            <>
+              {' · '}
+              <a href={item.quoted_url} target="_blank" rel="noreferrer" className="post-quoted-link">
+                bài gốc
+              </a>
+            </>
+          ) : null}
+          {item.quoted_snippet ? (
+            <span className="post-quoted-snippet">
+              {item.quoted_snippet.length > 140 ? `${item.quoted_snippet.slice(0, 140)}…` : item.quoted_snippet}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <div className="post-body">{item.content || item.text || item.snippet || '—'}</div>
       {Array.isArray(item.images) && item.images.length > 0 ? (
-        <div
-          className="post-images"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))',
-            gap: 8,
-            marginTop: 10
-          }}
-        >
+        <div className="post-images">
           {item.images.slice(0, 9).map((src, i) => (
             <a key={`${src}-${i}`} href={item.url} target="_blank" rel="noreferrer" className="post-image-link">
               <img
@@ -69,13 +95,7 @@ export default function PostCard({ item }) {
                 alt=""
                 loading="lazy"
                 referrerPolicy="no-referrer"
-                style={{
-                  width: '100%',
-                  height: 180,
-                  objectFit: 'cover',
-                  borderRadius: 10,
-                  background: 'var(--surface-2, #222)'
-                }}
+                className="post-image-img"
               />
             </a>
           ))}
@@ -85,32 +105,15 @@ export default function PostCard({ item }) {
         item.comment_count != null ||
         item.repost_count != null ||
         item.share_count != null) && (
-        <div
-          className="post-engagement"
-          style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '0.85rem', opacity: 0.9, marginTop: 6 }}
-        >
-          {item.like_count != null && <span>{Number(item.like_count).toLocaleString('vi-VN')} thích</span>}
-          {item.comment_count != null && <span>{Number(item.comment_count).toLocaleString('vi-VN')} bình luận</span>}
-          {item.repost_count != null && <span>{Number(item.repost_count).toLocaleString('vi-VN')} đăng lại</span>}
-          {item.share_count != null && <span>{Number(item.share_count).toLocaleString('vi-VN')} chia sẻ</span>}
+        <div className="post-metrics" aria-label="Tương tác">
+          <Metric icon={<IconHeart />} n={item.like_count} label="Thích" />
+          <Metric icon={<IconReply />} n={item.comment_count} label="Trả lời" />
+          <Metric icon={<IconRepost />} n={item.repost_count} label="Đăng lại" />
+          <Metric icon={<IconShare />} n={item.share_count} label="Chia sẻ" />
         </div>
       )}
-      <div className="post-actions">
-        <span>
-          <IconHeart /> thích
-        </span>
-        <span>
-          <IconReply /> trả lời
-        </span>
-        <span>
-          <IconRepost /> đăng lại
-        </span>
-        <span>
-          <IconShare /> chia sẻ
-        </span>
-      </div>
-      <div className="post-body" style={{ marginTop: 10, fontSize: '0.8rem' }}>
-        <a href={item.url} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>
+      <div className="post-footer-link">
+        <a href={item.url} target="_blank" rel="noreferrer">
           Mở bài trên Threads →
         </a>
       </div>

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { chromium } from 'playwright';
 import type { Page } from 'playwright';
 import type { ThreadPost, ThreadPostMap } from '../../types/post.js';
@@ -14,6 +15,16 @@ export function normalizePostUrl(permalink: string): string {
 
 export function mergeIntoMap(map: ThreadPostMap, post: Partial<ThreadPost> & { postId: string }): void {
   if (!post?.postId) return;
+  const normalizeCardKind = (k: string | undefined): NonNullable<ThreadPost['card_kind']> =>
+    k === 'repost' || k === 'quote' ? k : 'post';
+  const pickCardKind = (
+    inc: NonNullable<ThreadPost['card_kind']>,
+    ex: ThreadPost['card_kind'] | undefined
+  ): NonNullable<ThreadPost['card_kind']> => {
+    if (inc !== 'post') return inc;
+    if (ex && ex !== 'post') return ex;
+    return 'post';
+  };
   const text = String(post.text || '').replace(/\s+/g, ' ').trim();
   const content = String(post.content ?? '').replace(/\s+/g, ' ').trim();
   const snippet = String(post.snippet || content || text)
@@ -24,6 +35,7 @@ export function mergeIntoMap(map: ThreadPostMap, post: Partial<ThreadPost> & { p
   const incoming = {
     postId: post.postId,
     author_username: post.author_username,
+    author_avatar_url: post.author_avatar_url ?? null,
     url: post.url,
     text: text.slice(0, 6000),
     content: content.slice(0, 6000),
@@ -34,6 +46,11 @@ export function mergeIntoMap(map: ThreadPostMap, post: Partial<ThreadPost> & { p
     share_count: post.share_count ?? null,
     snippet,
     images: incomingImages.slice(0, 24),
+    card_kind: normalizeCardKind(post.card_kind),
+    quoted_post_id: post.quoted_post_id ?? null,
+    quoted_author_username: post.quoted_author_username ?? null,
+    quoted_url: post.quoted_url ?? null,
+    quoted_snippet: post.quoted_snippet ?? null,
     source: post.source || 'unknown'
   };
   const mergeImages = (a: string[] | undefined, b: string[] | undefined): string[] => {
@@ -59,6 +76,7 @@ export function mergeIntoMap(map: ThreadPostMap, post: Partial<ThreadPost> & { p
   const merged = {
     postId: post.postId,
     author_username: incoming.author_username || existing.author_username,
+    author_avatar_url: incoming.author_avatar_url || existing.author_avatar_url || null,
     url: incoming.url || existing.url,
     text: pickLonger(existing.text, incoming.text).slice(0, 6000),
     content: pickLonger(existing.content, incoming.content).slice(0, 6000),
@@ -72,6 +90,14 @@ export function mergeIntoMap(map: ThreadPostMap, post: Partial<ThreadPost> & { p
       incoming.snippet || String(pickLonger(existing.content, incoming.content)).slice(0, 320)
     ).slice(0, 320),
     images: mergeImages(existing.images, incoming.images),
+    card_kind: pickCardKind(incoming.card_kind, existing.card_kind),
+    quoted_post_id: incoming.quoted_post_id || existing.quoted_post_id || null,
+    quoted_author_username: incoming.quoted_author_username || existing.quoted_author_username || null,
+    quoted_url: incoming.quoted_url || existing.quoted_url || null,
+    quoted_snippet: (() => {
+      const qs = pickLonger(existing.quoted_snippet, incoming.quoted_snippet).slice(0, 400).trim();
+      return qs || null;
+    })(),
     source:
       existing.source === incoming.source ? incoming.source : `${existing.source}+${incoming.source}`
   };
@@ -149,228 +175,27 @@ export function extractPostsFromGraphJson(root: unknown): ThreadPostMap {
   return map;
 }
 
+let domExtractPageExpression: string | null = null;
+
+/** Biểu thức gửi page.evaluate — đọc từ .txt để tsx/esbuild không chèn __name() vào chuỗi. */
+function getDomExtractPageExpression(): string {
+  if (domExtractPageExpression === null) {
+    const dir = path.dirname(fileURLToPath(import.meta.url));
+    domExtractPageExpression = fs
+      .readFileSync(path.join(dir, 'extractPostsFromDom.pageExpression.txt'), 'utf8')
+      .trim();
+  }
+  return domExtractPageExpression;
+}
+
 export function extractPostsFromDom(page: Page, max: number): Promise<ThreadPost[]> {
-  /* Chỉ dùng const/arrow bên trong: tsx/esbuild chèn __name() cho `function` declaration;
-   * Playwright serialize hàm sang browser → ReferenceError: __name is not defined. */
-  return page.evaluate((limit) => {
-    const rePath = /@([^/]+)\/post\/([^/?#]+)/;
-
-    const parseEngagementToken = (tok: string): number | null => {
-      const t = String(tok || '').trim();
-      if (!/^[\d.,]+[KkMm]?$/.test(t)) return null;
-      let mult = 1;
-      let s = t;
-      const up = t.toUpperCase();
-      if (up.endsWith('K')) {
-        mult = 1000;
-        s = t.slice(0, -1).trim();
-      } else if (up.endsWith('M')) {
-        mult = 1e6;
-        s = t.slice(0, -1).trim();
-      }
-      const hasComma = s.includes(',');
-      const hasDot = s.includes('.');
-      let n;
-      if (hasComma && hasDot) {
-        n = parseFloat(s.replace(/\./g, '').replace(',', '.'));
-      } else if (hasComma && /^\d+,\d{1,2}$/.test(s)) {
-        n = parseFloat(s.replace(',', '.'));
-      } else if (hasComma) {
-        n = parseFloat(s.replace(/,/g, ''));
-      } else {
-        n = parseFloat(s.replace(/\./g, ''));
-      }
-      if (!Number.isFinite(n) || n < 0) return null;
-      return Math.round(n * mult);
-    };
-
-    const isEngagementTailToken = (tok: string): boolean => parseEngagementToken(tok) !== null;
-
-    const stripTrailingEngagementTokens = (parts: string[]) => {
-      const out = [...parts];
-      const tail: string[] = [];
-      while (out.length) {
-        const last = out[out.length - 1]!;
-        if (!isEngagementTailToken(last)) break;
-        tail.unshift(out.pop()!);
-      }
-      if (tail.length > 6) {
-        return { bodyTokens: [...out, ...tail], rawStats: [] };
-      }
-      return { bodyTokens: out, rawStats: tail };
-    };
-
-    /** Tách innerText card Threads: user, ngày, nội dung, số like / comment / (repost) / share ở cuối. */
-    const parseDomCard = (fullRaw: string, author_username: string) => {
-      const full = String(fullRaw || '')
-        .replace(/\s+/g, ' ')
-        .trim();
-      if (!full) {
-        return {
-          text: '',
-          content: '',
-          posted_at: null,
-          like_count: null,
-          comment_count: null,
-          repost_count: null,
-          share_count: null,
-          snippet: ''
-        };
-      }
-      let rest = full;
-      const userEsc = author_username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const leadUser = new RegExp(`^${userEsc}\\s+`);
-      if (leadUser.test(rest)) rest = rest.replace(leadUser, '').trim();
-
-      let posted_at = null;
-      const absM = rest.match(/^(\d{1,2}\/\d{1,2}\/\d{4})\s+/);
-      if (absM) {
-        posted_at = absM[1];
-        rest = rest.slice(absM[0].length).trim();
-      } else {
-        const rels = [
-          /^(\d+\s+ngày)\s+/i,
-          /^(\d+\s+giờ)\s+/i,
-          /^(\d+\s+phút)\s+/i,
-          /^(\d+\s+tuần)\s+/i,
-          /^(Hôm qua|Hôm kia)\s+/i
-        ];
-        for (const re of rels) {
-          const m = rest.match(re);
-          if (m) {
-            posted_at = m[1];
-            rest = rest.slice(m[0].length).trim();
-            break;
-          }
-        }
-      }
-
-      const tokens = rest.split(/\s+/).filter(Boolean);
-      const { bodyTokens, rawStats } = stripTrailingEngagementTokens(tokens);
-      const nums = rawStats.map((t) => parseEngagementToken(t)).filter((x) => x !== null);
-      let like_count = null;
-      let comment_count = null;
-      let repost_count = null;
-      let share_count = null;
-      if (nums.length === 1) {
-        like_count = nums[0];
-      } else if (nums.length === 2) {
-        like_count = nums[0];
-        comment_count = nums[1];
-      } else if (nums.length === 3) {
-        like_count = nums[0];
-        comment_count = nums[1];
-        share_count = nums[2];
-      } else if (nums.length >= 4) {
-        like_count = nums[0];
-        comment_count = nums[1];
-        repost_count = nums[2];
-        share_count = nums[3];
-      }
-
-      const content = bodyTokens.join(' ').trim();
-      const text = full.slice(0, 6000);
-      const sn = (content || full).slice(0, 320);
-      return {
-        text,
-        content: content.slice(0, 6000),
-        posted_at,
-        like_count,
-        comment_count,
-        repost_count,
-        share_count,
-        snippet: sn
-      };
-    };
-
-    const collectImagesFromArticle = (article: Element | null, maxn: number): string[] => {
-      if (!article || !article.querySelectorAll) return [];
-      const seen = new Set<string>();
-      const out: string[] = [];
-      const imgs = Array.from(article.querySelectorAll('img[src], img[srcset]'));
-      for (const img of imgs) {
-        const el = img as HTMLImageElement;
-        let u = el.getAttribute('src') || '';
-        if (!u || u.startsWith('data:') || u.startsWith('blob:')) continue;
-        if (u.startsWith('//')) u = 'https:' + u;
-        if (u.startsWith('/')) u = 'https://www.threads.net' + u;
-        if (!/^https?:\/\//i.test(u)) continue;
-        if (/rsrc\.php|twemoji|\/emoji\//i.test(u)) continue;
-        const w =
-          Number(el.getAttribute('width')) || el.naturalWidth || el.width || 0;
-        const h =
-          Number(el.getAttribute('height')) || el.naturalHeight || el.height || 0;
-        if (w > 0 && h > 0 && w < 36 && h < 36) continue;
-        const key = u.split('?')[0];
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push(u);
-        if (out.length >= maxn) break;
-      }
-      return out.slice(0, maxn);
-    };
-
-    const anchors = Array.from(document.querySelectorAll('a[href*="/post/"]'));
-    const byPostId = new Map();
-
-    for (const a of anchors) {
-      let href = a.getAttribute('href') || '';
-      if (href.startsWith('/')) href = `https://www.threads.net${href}`;
-      const m = href.match(rePath);
-      if (!m) continue;
-      const author_username = m[1];
-      const postId = m[2];
-      if (byPostId.has(postId)) continue;
-
-      let article =
-        a.closest('article') ||
-        a.closest('[role="article"]') ||
-        a.closest('[data-pressable-container]');
-
-      if (!article) {
-        let p = a.parentElement;
-        for (let i = 0; i < 14 && p; i++, p = p.parentElement) {
-          if (p.tagName === 'ARTICLE' || p.getAttribute('role') === 'article') {
-            article = p;
-            break;
-          }
-        }
-      }
-
-      let rawInner = '';
-      if (article) rawInner = (article.innerText || '').replace(/\s+/g, ' ').trim();
-      else {
-        let w = a.parentElement;
-        for (let i = 0; i < 6 && w; i++, w = w.parentElement) {
-          const t = (w.innerText || '').replace(/\s+/g, ' ').trim();
-          if (t.length > rawInner.length) rawInner = t;
-        }
-      }
-
-      const parsed = parseDomCard(rawInner, author_username);
-      const cleanUrl = href.split('?')[0].split('#')[0];
-      const images = collectImagesFromArticle(article, 18);
-      byPostId.set(postId, {
-        postId,
-        author_username,
-        url: cleanUrl.startsWith('http') ? cleanUrl : `https://www.threads.net${cleanUrl}`,
-        text: parsed.text,
-        content: parsed.content,
-        posted_at: parsed.posted_at,
-        like_count: parsed.like_count,
-        comment_count: parsed.comment_count,
-        repost_count: parsed.repost_count,
-        share_count: parsed.share_count,
-        snippet: parsed.snippet,
-        images,
-        source: 'dom'
-      });
-
-      if (byPostId.size >= limit) break;
-    }
-
-    return Array.from(byPostId.values());
-  }, max);
+  const expr = getDomExtractPageExpression();
+  const n = Number.isFinite(max) ? Math.max(0, Math.floor(max)) : 0;
+  /* Chuỗi `(limit)=>{...}` chỉ tạo function trong page — không serialize được → undefined.
+   * Bọc IIFE gọi ngay và trả mảng JSON-serializable. */
+  const wrapped =
+    '(() => { const __pwDomFn = ' + expr + '; return __pwDomFn(' + JSON.stringify(n) + '); })()';
+  return page.evaluate(wrapped);
 }
 
 export async function slowScroll(page: Page, rounds = 10): Promise<void> {
@@ -426,12 +251,14 @@ export async function createThreadsScrapeSession(
     bypassCSP: true
   });
 
-  await context.addInitScript(() => {
-    try {
-      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    } catch {
-      /* ignore */
-    }
+  await context.addInitScript({
+    content: `(() => {
+      try {
+        Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+      } catch {
+        /* ignore */
+      }
+    })();`
   });
 
   const page = await context.newPage();

@@ -1,5 +1,28 @@
 const apiBase = import.meta.env.VITE_API_BASE || '';
 
+/** Host ảnh Meta/Threads — CDN hay chặn <img> từ localhost; gọi qua BE proxy. */
+function hostNeedsImageProxy(hostname) {
+  const h = String(hostname || '')
+    .toLowerCase()
+    .replace(/^www\./, '');
+  const suffixes = ['cdninstagram.com', 'instagram.com', 'fbcdn.net', 'threads.net'];
+  return suffixes.some((s) => h === s || h.endsWith(`.${s}`));
+}
+
+/** URL hiển thị trong <img>: cùng origin /api/image-proxy khi cần. */
+export function proxiedImageUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (parsed.protocol !== 'https:') return url;
+  if (!hostNeedsImageProxy(parsed.hostname)) return url;
+  return `${apiBase}/api/image-proxy?url=${encodeURIComponent(url)}`;
+}
+
 async function parseResponse(res) {
   const raw = await res.text();
   let data = {};

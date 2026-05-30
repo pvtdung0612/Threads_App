@@ -2,32 +2,44 @@
 
 Repo: [github.com/pvtdung0612/Threads_App](https://github.com/pvtdung0612/Threads_App). Thư mục local có thể giữ tên cũ (ví dụ `crawler_thread_4_html_cursor`); khi làm việc chỉ cần `cd` vào root có thư mục `be/` và `fe/`.
 
+**Ghi chú path máy dev (Windows):** root thường đặt tại `C:\dung\Programming\Tools\crawler_thread_4_html_cursor` — các lệnh `cd` bên dưới dùng path đầy đủ; nếu bạn clone hoặc đổi chỗ thư mục thì sửa cho khớp.
+
 FE + BE: tìm kiếm theo từ khóa trên **trang search Threads** (HTML), trích xuất bài hiển thị được và hiển thị trên frontend kiểu feed tối (giống Threads).
 
 ## Cách chạy
 
-**BE** (từ root repo):
+| Vai trò | Đường dẫn (máy dev) |
+|--------|----------------------|
+| Root repo | `C:\dung\Programming\Tools\crawler_thread_4_html_cursor` |
+| Backend | `C:\dung\Programming\Tools\crawler_thread_4_html_cursor\be` |
+| Frontend | `C:\dung\Programming\Tools\crawler_thread_4_html_cursor\fe` |
 
-```bash
-cd be
+**BE** (PowerShell):
+
+```powershell
+cd C:\dung\Programming\Tools\crawler_thread_4_html_cursor\be
 npm run dev
 ```
 
 **FE** (terminal khác):
 
-```bash
-cd fe
+```powershell
+cd C:\dung\Programming\Tools\crawler_thread_4_html_cursor\fe
 npm run dev
 ```
+
+Từ **root** repo (đã `cd` vào folder chứa `be`/`fe`), có thể rút gọn: `cd be` hoặc `cd fe`.
 ### 1. Backend (Playwright + Express, TypeScript)
 
-```bash
-cd be
+```powershell
+cd C:\dung\Programming\Tools\crawler_thread_4_html_cursor\be
 npm install
 npx playwright install chromium
-copy .env.example .env
+Copy-Item .env.example .env
 npm run dev
 ```
+
+(Bản **Git Bash / Linux / macOS:** thay `Copy-Item .env.example .env` bằng `cp .env.example .env`.)
 
 - **`npm run dev`** — `tsx watch src/index.ts` (hot reload).
 - **`npm run build`** rồi **`npm start`** — chạy `dist/index.js` (production).
@@ -47,7 +59,8 @@ Cấu trúc `be/src` (service lớn, theo layout Node/TS chuẩn):
 Mặc định API: `http://localhost:4110` (tránh trùng cổng **4100** thường dùng cho project khác).
 
 - `GET /api/health`
-- `POST /api/search` — body JSON: `{ "q": "keyword", "limit": 20 }` — mỗi phần tử `items[]` (nguồn `dom`) có thêm: `content` (nội dung đã tách), `posted_at` (vd `21/05/2026` hoặc `4 ngày`), `like_count`, `comment_count`, `share_count`, `repost_count` (khi có 4 số cuối), `images` (mảng URL ảnh trong card, tối đa ~18 từ DOM; GraphQL có thể bổ sung), vẫn giữ `text` (full innerText) và `snippet` để tương thích.
+- `GET /api/image-proxy?url=<encodeURIComponent(https://…)>` — proxy ảnh từ host Meta/Threads (`cdninstagram.com`, `instagram.com`, `fbcdn.net`, …). FE dùng endpoint này cho **avatar** vì CDN thường chặn hotlink từ `localhost` dù mở URL trực tiếp trên tab vẫn xem được.
+- `POST /api/search` — body JSON: `{ "q": "keyword", "limit": 20 }` — mỗi phần tử `items[]` (nguồn `dom`) có: `content` (nội dung đã tách khỏi user/ngày/số cuối), `posted_at`, `like_count` / `comment_count` / `repost_count` / `share_count`, `author_avatar_url` (ảnh đầu trong card), `images` (media bài, không gồm avatar), `card_kind` (`post` \| `repost` \| `quote`) và khi repost/quote: `quoted_*`, vẫn có `text` / `snippet`.
 - `GET /api/search?q=keyword&limit=20`
 - `POST /api/profile/posts` — `{ "username": "handle", "limit": 25 }` (handle có hoặc không `@`)
 - `GET /api/profile/posts?username=handle&limit=25`
@@ -68,7 +81,7 @@ Biến môi trường (`.env`):
 
 #### PostgreSQL + log request (skill-db / skill-log-curl)
 
-1. Tạo DB: `cd be` → `npm run db:test`
+1. Tạo DB: `cd C:\dung\Programming\Tools\crawler_thread_4_html_cursor\be` → `npm run db:test`
 2. Tạo bảng + dòng demo: `npm run db:setup` (hoặc `npm run db:migrate` rồi `npm run db:seed`)
 3. Trong `be/.env` đặt `LOG_CURL_DATABASE_URL` (mẫu trong `.env.example`)
 
@@ -78,8 +91,8 @@ Mỗi lần scrape (search/profile), Playwright gửi nhiều request tới Thre
 
 Threads thường **không** trả kết quả search cho phiên ẩn danh / bot. Cách tạo file auth:
 
-```bash
-cd be
+```powershell
+cd C:\dung\Programming\Tools\crawler_thread_4_html_cursor\be
 npx playwright codegen https://www.threads.net --save-storage=threads-auth.json
 ```
 
@@ -97,8 +110,8 @@ Khởi động lại `npm run dev` rồi thử search trên FE.
 
 Terminal khác:
 
-```bash
-cd fe
+```powershell
+cd C:\dung\Programming\Tools\crawler_thread_4_html_cursor\fe
 npm install
 npm run dev
 ```
@@ -119,7 +132,7 @@ Kết quả **tự kiểm tra bằng curl/fetch** (HTML search không chứa `/p
 ## Cấu trúc
 
 ```text
-Threads_App/                    # hoặc tên folder bạn đặt khi clone
+Threads_App/                    # máy dev: C:\dung\Programming\Tools\crawler_thread_4_html_cursor
 ├── be/
 │   ├── src/
 │   │   ├── index.ts
@@ -130,7 +143,7 @@ Threads_App/                    # hoặc tên folder bạn đặt khi clone
 │   │   ├── repositories/logCurlPool.ts
 │   │   ├── services/
 │   │   │   ├── logCurl/
-│   │   │   └── threads/
+│   │   │   └── threads/   # + extractPostsFromDom.pageExpression.txt (chuỗi page.evaluate, tránh __name tsx)
 │   │   └── types/post.ts
 │   ├── db/
 │   ├── scripts/

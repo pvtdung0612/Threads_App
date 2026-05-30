@@ -1,0 +1,276 @@
+(limit) => {
+  /* Đồng bộ logic với extractPostsFromDom trong threadsSession.ts — sửa DOM scrape thì cập nhật file này (plain JS, không TypeScript). */
+    const rePath = /@([^/]+)\/post\/([^/?#]+)/;
+
+    const parseEngagementToken = (tok) => {
+      const t = String(tok || '').trim();
+      if (!/^[\d.,]+[KkMm]?$/.test(t)) return null;
+      let mult = 1;
+      let s = t;
+      const up = t.toUpperCase();
+      if (up.endsWith('K')) {
+        mult = 1000;
+        s = t.slice(0, -1).trim();
+      } else if (up.endsWith('M')) {
+        mult = 1e6;
+        s = t.slice(0, -1).trim();
+      }
+      const hasComma = s.includes(',');
+      const hasDot = s.includes('.');
+      let n;
+      if (hasComma && hasDot) {
+        n = parseFloat(s.replace(/\./g, '').replace(',', '.'));
+      } else if (hasComma && /^\d+,\d{1,2}$/.test(s)) {
+        n = parseFloat(s.replace(',', '.'));
+      } else if (hasComma) {
+        n = parseFloat(s.replace(/,/g, ''));
+      } else {
+        n = parseFloat(s.replace(/\./g, ''));
+      }
+      if (!Number.isFinite(n) || n < 0) return null;
+      return Math.round(n * mult);
+    };
+
+    const isEngagementTailToken = (tok) => parseEngagementToken(tok) !== null;
+
+    const stripTrailingEngagementTokens = (parts) => {
+      const out = [...parts];
+      const tail = [];
+      while (out.length) {
+        const last = out[out.length - 1];
+        if (!isEngagementTailToken(last)) break;
+        tail.unshift(out.pop());
+      }
+      if (tail.length > 6) {
+        return { bodyTokens: [...out, ...tail], rawStats: [] };
+      }
+      return { bodyTokens: out, rawStats: tail };
+    };
+
+    /** Tách innerText card Threads: user, ngày, nội dung, số like / comment / (repost) / share ở cuối. */
+    const parseDomCard = (fullRaw, author_username) => {
+      const full = String(fullRaw || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!full) {
+        return {
+          text: '',
+          content: '',
+          posted_at: null,
+          like_count: null,
+          comment_count: null,
+          repost_count: null,
+          share_count: null,
+          snippet: ''
+        };
+      }
+      let rest = full;
+      const userEsc = author_username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const leadUser = new RegExp(`^${userEsc}\\s+`);
+      if (leadUser.test(rest)) rest = rest.replace(leadUser, '').trim();
+
+      let posted_at = null;
+      const absM = rest.match(/^(\d{1,2}\/\d{1,2}\/\d{4})\s+/);
+      if (absM) {
+        posted_at = absM[1];
+        rest = rest.slice(absM[0].length).trim();
+      } else {
+        const rels = [
+          /^(\d+\s+ngày)\s+/i,
+          /^(\d+\s+giờ)\s+/i,
+          /^(\d+\s+phút)\s+/i,
+          /^(\d+\s+tuần)\s+/i,
+          /^(Hôm qua|Hôm kia)\s+/i
+        ];
+        for (const re of rels) {
+          const m = rest.match(re);
+          if (m) {
+            posted_at = m[1];
+            rest = rest.slice(m[0].length).trim();
+            break;
+          }
+        }
+      }
+
+      const tokens = rest.split(/\s+/).filter(Boolean);
+      const { bodyTokens, rawStats } = stripTrailingEngagementTokens(tokens);
+      const nums = rawStats.map((t) => parseEngagementToken(t)).filter((x) => x !== null);
+      let like_count = null;
+      let comment_count = null;
+      let repost_count = null;
+      let share_count = null;
+      if (nums.length === 1) {
+        like_count = nums[0];
+      } else if (nums.length === 2) {
+        like_count = nums[0];
+        comment_count = nums[1];
+      } else if (nums.length === 3) {
+        like_count = nums[0];
+        comment_count = nums[1];
+        share_count = nums[2];
+      } else if (nums.length >= 4) {
+        like_count = nums[0];
+        comment_count = nums[1];
+        repost_count = nums[2];
+        share_count = nums[3];
+      }
+
+      const content = bodyTokens.join(' ').trim();
+      const text = full.slice(0, 6000);
+      const sn = content ? content.slice(0, 320) : full.slice(0, 320);
+      return {
+        text,
+        content: content.slice(0, 6000),
+        posted_at,
+        like_count,
+        comment_count,
+        repost_count,
+        share_count,
+        snippet: sn
+      };
+    };
+
+    const collectImageMetas = (article) => {
+      if (!article || !article.querySelectorAll) return [];
+      const seen = new Set();
+      const metas = [];
+      const imgs = Array.from(article.querySelectorAll('img[src], img[srcset]'));
+      for (const img of imgs) {
+        const el = img;
+        let u = el.getAttribute('src') || '';
+        if (!u || u.startsWith('data:') || u.startsWith('blob:')) continue;
+        if (u.startsWith('//')) u = 'https:' + u;
+        if (u.startsWith('/')) u = 'https://www.threads.net' + u;
+        if (!/^https?:\/\//i.test(u)) continue;
+        if (/rsrc\.php|twemoji|\/emoji\//i.test(u)) continue;
+        const w =
+          Number(el.getAttribute('width')) || el.naturalWidth || el.width || 0;
+        const h =
+          Number(el.getAttribute('height')) || el.naturalHeight || el.height || 0;
+        const key = u.split('?')[0];
+        if (seen.has(key)) continue;
+        seen.add(key);
+        metas.push({ url: u, w, h });
+      }
+      return metas;
+    };
+
+    /** Ảnh đầu = avatar người đăng; các ảnh sau = media bài (theo DOM). */
+    const splitAvatarAndPostImages = (metas, maxPost) => {
+      if (!metas.length) return { author_avatar_url: null, postImages: [] };
+      return {
+        author_avatar_url: metas[0].url,
+        postImages: metas.slice(1).map((m) => m.url).slice(0, maxPost)
+      };
+    };
+
+    /** Link /post/ khác postId hiện tại trong cùng card → repost / quote. */
+    const findQuotedInArticle = (article, selfPostId, selfAuthor) => {
+      if (!article || !article.querySelectorAll) return null;
+      const links = Array.from(article.querySelectorAll('a[href*="/post/"]'));
+      const selfLower = String(selfAuthor || '').toLowerCase();
+      for (const link of links) {
+        let h = link.getAttribute('href') || '';
+        if (h.startsWith('/')) h = `https://www.threads.net${h}`;
+        const mm = h.match(rePath);
+        if (!mm) continue;
+        if (mm[2] === selfPostId) continue;
+        const pub = mm[1];
+        const pid = mm[2];
+        let qu = h.split('?')[0].split('#')[0];
+        if (!qu.startsWith('http')) qu = `https://www.threads.net${qu}`;
+        const box =
+          link.closest('[data-pressable-container]') ||
+          link.closest('article') ||
+          link.parentElement;
+        let qsn = '';
+        if (box) qsn = String(box.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 280);
+        const kind = pub.toLowerCase() === selfLower ? 'quote' : 'repost';
+        return {
+          card_kind: kind,
+          quoted_post_id: pid,
+          quoted_author_username: pub,
+          quoted_url: qu,
+          quoted_snippet: qsn || null
+        };
+      }
+      return null;
+    };
+
+    const anchors = Array.from(document.querySelectorAll('a[href*="/post/"]'));
+    const byPostId = new Map();
+
+    for (const a of anchors) {
+      let href = a.getAttribute('href') || '';
+      if (href.startsWith('/')) href = `https://www.threads.net${href}`;
+      const m = href.match(rePath);
+      if (!m) continue;
+      const author_username = m[1];
+      const postId = m[2];
+      if (byPostId.has(postId)) continue;
+
+      let article =
+        a.closest('article') ||
+        a.closest('[role="article"]') ||
+        a.closest('[data-pressable-container]');
+
+      if (!article) {
+        let p = a.parentElement;
+        for (let i = 0; i < 14 && p; i++, p = p.parentElement) {
+          if (p.tagName === 'ARTICLE' || p.getAttribute('role') === 'article') {
+            article = p;
+            break;
+          }
+        }
+      }
+
+      let rawInner = '';
+      if (article) rawInner = (article.innerText || '').replace(/\s+/g, ' ').trim();
+      else {
+        let w = a.parentElement;
+        for (let i = 0; i < 6 && w; i++, w = w.parentElement) {
+          const t = (w.innerText || '').replace(/\s+/g, ' ').trim();
+          if (t.length > rawInner.length) rawInner = t;
+        }
+      }
+
+      const parsed = parseDomCard(rawInner, author_username);
+      const cleanUrl = href.split('?')[0].split('#')[0];
+      const metas = collectImageMetas(article);
+      const { author_avatar_url, postImages } = splitAvatarAndPostImages(metas, 18);
+      const quoted = findQuotedInArticle(article, postId, author_username);
+      const row = {
+        postId,
+        author_username,
+        author_avatar_url,
+        url: cleanUrl.startsWith('http') ? cleanUrl : `https://www.threads.net${cleanUrl}`,
+        text: parsed.text,
+        content: parsed.content,
+        posted_at: parsed.posted_at,
+        like_count: parsed.like_count,
+        comment_count: parsed.comment_count,
+        repost_count: parsed.repost_count,
+        share_count: parsed.share_count,
+        snippet: parsed.snippet,
+        images: postImages,
+        card_kind: 'post',
+        quoted_post_id: null,
+        quoted_author_username: null,
+        quoted_url: null,
+        quoted_snippet: null,
+        source: 'dom'
+      };
+      if (quoted) {
+        row.card_kind = quoted.card_kind;
+        row.quoted_post_id = quoted.quoted_post_id;
+        row.quoted_author_username = quoted.quoted_author_username;
+        row.quoted_url = quoted.quoted_url;
+        row.quoted_snippet = quoted.quoted_snippet;
+      }
+      byPostId.set(postId, row);
+
+      if (byPostId.size >= limit) break;
+    }
+
+    return Array.from(byPostId.values());
+}

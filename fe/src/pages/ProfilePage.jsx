@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react';
-import { apiProfilePosts, initialsFromHandle } from '../api/client.js';
+import { apiProfilePosts } from '../api/client.js';
 import WarningsBlock from '../components/WarningsBlock.jsx';
 import DebugBlock from '../components/DebugBlock.jsx';
 import PostCard from '../components/PostCard.jsx';
+import Avatar from '../components/Avatar.jsx';
 import ProfileAnalyticsLight from '../components/dashboard/ProfileAnalyticsLight.jsx';
 
 export default function ProfilePage() {
@@ -33,6 +34,7 @@ export default function ProfilePage() {
 
   const display = result?.username || handle.replace(/^@+/, '') || 'user';
   const analysis = result?.analysis;
+  const profileAvatarUrl = result?.items?.find((i) => i.author_avatar_url)?.author_avatar_url || '';
 
   return (
     <div className="page">
@@ -72,9 +74,6 @@ export default function ProfilePage() {
         <>
           <div className="profile-hero">
             <div className="profile-row">
-              <div className="avatar-xl" aria-hidden>
-                {initialsFromHandle(display)}
-              </div>
               <div className="profile-meta">
                 <h1>{display}</h1>
                 <div className="handle">
@@ -84,6 +83,7 @@ export default function ProfilePage() {
                   · {result.count} bài (trong giới hạn scrape)
                 </div>
               </div>
+              <Avatar url={profileAvatarUrl} handle={display} size="xl" className="profile-avatar-wrap" />
             </div>
             <div className="profile-tabs">
               <button type="button" className={tab === 'posts' ? 'active' : ''} onClick={() => setTab('posts')}>
